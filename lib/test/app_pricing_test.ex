@@ -11,6 +11,8 @@ defmodule AppPricingTest do
     Application.delete_env(:app_pricing, :config_key)
     Application.delete_env(:app_pricing, :geo_strategy)
 
+    Application.put_env(:app_pricing, :enable_worker, true
+
     AppPricing.Config.put(%{
       base_usd_price: 100.00, min_floor_price: 30.00, us_dampener: 0.75, intl_dampener: 0.60,
       gsa_api_key: "gsa_k", hud_api_token: "hud_t", census_api_key: "cen_k",
@@ -109,4 +111,35 @@ defmodule AppPricingTest do
     assert AppPricing.weighted_average(%{a: 2.0, b: 1.0}, %{a: 3.0, b: 1.0}) == 1.75
     assert :ok = SyncWorker.perform(%Oban.Job{args: %{"scope" => "intl_only"}})
   end
+
+    test "SyncWorker respects the :enable_worker config flag" do
+    Application.put_env(:app_pricing, :enable_worker, false)
+
+    # Clear cache first to prove the worker skips syncing when disabled
+    :ets.delete_all_objects(:regional_pricing_ets)
+    assert :ok = SyncWorker.perform(%Oban.Job{args: %{"scope" => "intl_only"}})
+    assert AppPricing.dump_cache() == %{}
+
+    # Re-enable worker for remaining tests
+    Application.put_env(:app_pricing, :enable_worker, true)
+  end
+
+  test "mix app_pricing.gen.live generates a LiveView admin module" do
+    tmp_dir = Path.join(System.tmp_dir!(), "app_pricing_gen_test_#{System.unique_integer([:positive])}")
+    File.mkdir_p!(tmp_dir)
+
+    on_exit(fn -> File.rm_rf!(tmp_dir) end)
+
+    File.cd!(tmp_dir, fn ->
+      Mix.Task.reenable("app_pricing.gen.live")
+      Mix.Tasks.AppPricing.Gen.Live.run(["MyTestWeb.RegionalPricingLive"])
+
+      generated_file = Path.join(tmp_dir, "lib/my_test_web/regional_pricing_live.ex")
+      assert File.exists?(generated_file)
+      content = File.read!(generated_file)
+      assert content =~ "defmodule MyTestWeb.RegionalPricingLive"
+      assert content =~ "AppPricing.dump_cache()"
+    end)
+  end
+
 end
