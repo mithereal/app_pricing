@@ -3,7 +3,6 @@ import Config
 config :app_pricing,
   # Optional parent app Nebulex cache module (omit to use built-in :ets fallback)
   # nebulex_cache: MyApp.Cache,
-  # :geo_provider: :auto # :render, :oci, :edge, :geolix 
   config_key: :regional_pricing,
 
   # Oban worker & boot-warming flags

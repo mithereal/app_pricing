@@ -4,7 +4,7 @@ defmodule AppPricing.Geo do
   or local MaxMind MMDB (`Geolix`).
   Strategies: `:auto` (Render -> OCI -> Edge CDN -> Geolix), `:render`, `:oci`, `:edge`, `:geolix`.
   """
-  @provider Application.compile_env(:app_pricing, :geo_provider, :all)
+  @provider Keyword.get(opts, :strategy, Application.get_env(:app_pricing, :geo_strategy, :auto))
 
   case @provider do
     :render ->
