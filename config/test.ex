@@ -1,6 +1,5 @@
-# config/test.exs
 import Config
 
-config :app_pricing, Oban,
-  testing: :inline,
-  queues: [default: 5]
+config :app_pricing,
+  enable_worker: true,
+  warm_on_boot: false

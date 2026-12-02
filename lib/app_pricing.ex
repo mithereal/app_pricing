@@ -7,12 +7,19 @@ defmodule AppPricing do
 
 defdelegate scale_plans(base_plans, geo, opts \\ []), to: AppPricing.Plans, as: :scale
 defdelegate to_stripe_cents(amount_or_money, currency \\ "USD"), to: AppPricing.Plans
+defdelegate geo_from_conn(conn, opts \\ []), to: AppPricing.Geo, as: :from_conn
+
 
   def get_us_state_price(state_abbr), do: AppPricing.Cache.get_us_state(state_abbr)
   def get_intl_region_price(region_code), do: AppPricing.Cache.get_intl_region(region_code)
   def dump_cache, do: AppPricing.Cache.all()
   def get_config, do: AppPricing.Config.get()
 
+  def scale_plans_for_conn(base_plans, conn, opts \\ []) do
+    geo = AppPricing.Geo.from_conn(conn, opts)
+    scale_plans(base_plans, geo, opts) |> Map.put(:geo, geo)
+  end
+    
   def get_price_for_country(iso_a3) do
     iso = String.upcase(iso_a3)
     region = Enum.find_value(get_config().intl_regions, fn {name, list} -> if iso in Enum.map(list, &String.upcase/1), do: name end)

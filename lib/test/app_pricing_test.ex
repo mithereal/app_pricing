@@ -9,6 +9,7 @@ defmodule AppPricingTest do
   setup do
     Application.delete_env(:app_pricing, :nebulex_cache)
     Application.delete_env(:app_pricing, :config_key)
+    Application.delete_env(:app_pricing, :geo_strategy)
 
     AppPricing.Config.put(%{
       base_usd_price: 100.00, min_floor_price: 30.00, us_dampener: 0.75, intl_dampener: 0.60,
@@ -58,29 +59,41 @@ defmodule AppPricingTest do
     end)
     :ok
   end
-
-  test "scales plans with currency conversion, Money structs, and Stripe cents" do
+  test "detects geo via OCI, Cloudflare, and auto cascade, and scales plans for conn" do
     opts = [req_options: [plug: {Req.Test, AppPricingStub}]]
     assert :ok = AppPricing.sync_all_intl_regions(opts)
 
-    # 1. Float plans + Stripe cents (2-decimal BRL vs zero-decimal JPY)
-    br_cents = AppPricing.scale_plans(%{pro: 50.00}, %{country: "BR"}, format: :cents)
-    assert br_cents.currency == "BRL"
-    assert is_integer(br_cents.plans.pro) and br_cents.plans.pro > 0
+    # 1. Oracle Cloud (OCI) WAF / Load Balancer headers
+    oci_conn = %{req_headers: [{"x-oci-geo-country", "us"}, {"x-oci-geo-region", "us-az"}]}
+    assert %{country: "US", region: "AZ", source: :oci} = AppPricing.geo_from_conn(oci_conn)
+
+    # 2. Cloudflare headers
+    cf_conn = %{req_headers: [{"cf-ipcountry", "br"}, {"cf-region-code", "sp"}]}
+    assert %{country: "BR", region: "SP", source: :cloudflare} = AppPricing.geo_from_conn(cf_conn, strategy: :cloudflare)
+
+    # 3. Auto cascade prefers OCI over Cloudflare when both exist, and falls back to US default
+    both_conn = %{req_headers: [{"x-oci-geo-country", "DE"}, {"cf-ipcountry", "BR"}]}
+    assert %{country: "DE", source: :oci} = AppPricing.geo_from_conn(both_conn, strategy: :auto)
+    assert %{country: "US", region: nil, source: :default} = AppPricing.geo_from_conn(%{req_headers: []})
+
+    # 4. End-to-end scale_plans_for_conn/3 with Stripe cents & optional Money structs
+    scaled = AppPricing.scale_plans_for_conn(%{pro: 50.00}, cf_conn, format: :cents)
+    assert scaled.geo.source == :cloudflare
+    assert scaled.currency == "BRL"
+    assert is_integer(scaled.plans.pro) and scaled.plans.pro > 0
     assert AppPricing.to_stripe_cents(68.99, "BRL") == 6899
     assert AppPricing.to_stripe_cents(2310.0, "JPY") == 2310
 
-    # 2. Optional `%Money{}` struct support (when `:ex_money` is loaded)
     if Code.ensure_loaded?(Money) do
-      money_plans = %{pro: apply(Money, :new, [:USD, "50.00"])}
-      scaled = AppPricing.scale_plans(money_plans, %{country: "JP"})
-      assert scaled.currency == "JPY"
-      assert scaled.plans.pro.__struct__ == Money
-      assert AppPricing.to_stripe_cents(scaled.plans.pro) == Decimal.to_integer(scaled.plans.pro.amount)
+      jp_conn = %{req_headers: [{"x-oci-geo-country", "JP"}]}
+      m_scaled = AppPricing.scale_plans_for_conn(%{pro: apply(Money, :new, [:USD, "50.00"])}, jp_conn)
+      assert m_scaled.currency == "JPY"
+      assert m_scaled.plans.pro.__struct__ == Money
+      assert AppPricing.to_stripe_cents(m_scaled.plans.pro) == Decimal.to_integer(m_scaled.plans.pro.amount)
     end
   end
 
-  test "syncs US states, global sources, weights, and Oban worker" do
+  test "syncs all 18 sources, applies source weights, and executes Oban SyncWorker" do
     now = DateTime.utc_now() |> DateTime.to_iso8601()
     station = %Station{id: "1", prices: %{regular: %{cash: %{price: 3.10, posted_time: now}}}}
     expect(ExGasbuddy.MockClient, :search, fn "85004", _ -> {:ok, %SearchResult{stations: [station]}} end)
@@ -89,6 +102,10 @@ defmodule AppPricingTest do
     assert :ok = AppPricing.sync_all_us_states(opts)
     assert {:ok, az} = AppPricing.get_us_state_price("AZ")
     assert map_size(az.sources) == 7
+
+    assert :ok = AppPricing.sync_all_intl_regions(opts)
+    assert {:ok, eu} = AppPricing.get_intl_region_price("EU_WEST")
+    assert map_size(eu.country_breakdown["DEU"].sources) == 10
     assert AppPricing.weighted_average(%{a: 2.0, b: 1.0}, %{a: 3.0, b: 1.0}) == 1.75
     assert :ok = SyncWorker.perform(%Oban.Job{args: %{"scope" => "intl_only"}})
   end

@@ -24,17 +24,19 @@ defmodule AppPricing.MixProject do
     ]
   end
 
-  defp deps do
-    [
-      {:req, "~> 0.5.0"},
-      {:nimble_csv, "~> 1.2"},
-      {:oban, "~> 2.18"},
-      {:ex_gasbuddy, github: "mitherealpub/ex_gasbuddy"},
-      {:gasrate, "~> 0.3.0"},
-      {:nebulex, "~> 2.6", optional: true},
-      {:ex_money, "~> 5.18", optional: true},
-      {:mox, "~> 1.1", only: :test},
-      {:plug, "~> 1.16", only: :test}
-    ]
-  end
+defp deps do
+  [
+    {:req, "~> 0.5.0"},
+    {:nimble_csv, "~> 1.2"},
+    {:oban, "~> 2.18"},
+    {:ex_gasbuddy, github: "mitherealpub/ex_gasbuddy"},
+    {:gasrate, "~> 0.3.0"},
+    {:nebulex, "~> 2.6", optional: true},
+    {:ex_money, "~> 5.18", optional: true},
+    {:geolix, "~> 2.0", optional: true},
+    {:geolix_adapter_mmdb2, "~> 0.6.0", optional: true},
+    {:mox, "~> 1.1", only: :test},
+    {:plug, "~> 1.16", only: :test}
+  ]
+end
 end
