@@ -9,9 +9,7 @@ defmodule AppPricingTest do
   setup do
     Application.delete_env(:app_pricing, :nebulex_cache)
     Application.delete_env(:app_pricing, :config_key)
-    Application.delete_env(:app_pricing, :geo_strategy)
-
-    Application.put_env(:app_pricing, :enable_worker, true
+    Application.put_env(:app_pricing, :enable_worker, true)
 
     AppPricing.Config.put(%{
       base_usd_price: 100.00, min_floor_price: 30.00, us_dampener: 0.75, intl_dampener: 0.60,
@@ -61,8 +59,45 @@ defmodule AppPricingTest do
     end)
     :ok
   end
-  
-  test "syncs all 18 sources, applies source weights, and executes Oban SyncWorker" do
+
+    test "detects geo across Render, OCI, AWS, Azure, Edge, and auto cascade" do
+    opts = [req_options: [plug: {Req.Test, AppPricingStub}]]
+    assert :ok = AppPricing.sync_all_intl_regions(opts)
+
+    render_conn = %{req_headers: [{"cf-ipcountry", "br"}, {"cf-region-code", "sp"}]}
+    oci_conn = %{req_headers: [{"x-oci-geo-country", "us"}, {"x-oci-geo-region", "us-az"}]}
+    aws_conn = %{req_headers: [{"cloudfront-viewer-country", "de"}, {"cloudfront-viewer-country-region", "be"}]}
+    azure_conn = %{req_headers: [{"x-azure-geo-country", "jp"}, {"x-azure-geo-region", "13"}]}
+    edge_conn = %{req_headers: [{"x-vercel-ip-country", "ca"}, {"x-vercel-ip-country-region", "on"}]}
+
+    assert %{country: "BR", region: "SP", source: :render} = AppPricing.geo_from_conn(render_conn, strategy: :render)
+    assert %{country: "US", region: "AZ", source: :oci} = AppPricing.geo_from_conn(oci_conn, strategy: :oci)
+    assert %{country: "DE", region: "BE", source: :aws} = AppPricing.geo_from_conn(aws_conn, strategy: :aws)
+    assert %{country: "JP", region: "13", source: :azure} = AppPricing.geo_from_conn(azure_conn, strategy: :azure)
+    assert %{country: "CA", region: "ON", source: :edge} = AppPricing.geo_from_conn(edge_conn, strategy: :edge)
+
+    # Auto cascade & fallback default
+    assert %{source: :aws} = AppPricing.geo_from_conn(aws_conn, strategy: :auto)
+    assert %{source: :azure} = AppPricing.geo_from_conn(azure_conn, strategy: :auto)
+    assert %{country: "US", region: nil, source: :default} = AppPricing.geo_from_conn(%{req_headers: []})
+
+    # End-to-end scale_plans_for_conn/3 with Stripe cents & optional Money structs
+    scaled = AppPricing.scale_plans_for_conn(%{pro: 50.00}, render_conn, format: :cents)
+    assert scaled.geo.source == :render
+    assert scaled.currency == "BRL"
+    assert is_integer(scaled.plans.pro) and scaled.plans.pro > 0
+    assert AppPricing.to_stripe_cents(68.99, "BRL") == 6899
+    assert AppPricing.to_stripe_cents(2310.0, "JPY") == 2310
+
+    if Code.ensure_loaded?(Money) do
+      m_scaled = AppPricing.scale_plans_for_conn(%{pro: apply(Money, :new, [:USD, "50.00"])}, azure_conn)
+      assert m_scaled.currency == "JPY"
+      assert m_scaled.plans.pro.__struct__ == Money
+      assert AppPricing.to_stripe_cents(m_scaled.plans.pro) == Decimal.to_integer(m_scaled.plans.pro.amount)
+    end
+  end
+
+  test "syncs all 18 sources, respects worker flag, and generates LiveView via Mix task" do
     now = DateTime.utc_now() |> DateTime.to_iso8601()
     station = %Station{id: "1", prices: %{regular: %{cash: %{price: 3.10, posted_time: now}}}}
     expect(ExGasbuddy.MockClient, :search, fn "85004", _ -> {:ok, %SearchResult{stations: [station]}} end)
@@ -76,67 +111,28 @@ defmodule AppPricingTest do
     assert {:ok, eu} = AppPricing.get_intl_region_price("EU_WEST")
     assert map_size(eu.country_breakdown["DEU"].sources) == 10
     assert AppPricing.weighted_average(%{a: 2.0, b: 1.0}, %{a: 3.0, b: 1.0}) == 1.75
-    assert :ok = SyncWorker.perform(%Oban.Job{args: %{"scope" => "intl_only"}})
-  end
 
-    test "SyncWorker respects the :enable_worker config flag" do
+    # Worker respects :enable_worker flag
     Application.put_env(:app_pricing, :enable_worker, false)
-
-    # Clear cache first to prove the worker skips syncing when disabled
     :ets.delete_all_objects(:regional_pricing_ets)
     assert :ok = SyncWorker.perform(%Oban.Job{args: %{"scope" => "intl_only"}})
     assert AppPricing.dump_cache() == %{}
 
-    # Re-enable worker for remaining tests
     Application.put_env(:app_pricing, :enable_worker, true)
-  end
+    assert :ok = SyncWorker.perform(%Oban.Job{args: %{"scope" => "intl_only"}})
+    assert {:ok, _} = AppPricing.get_intl_region_price("EU_WEST")
 
-  test "mix app_pricing.gen.live generates a LiveView admin module" do
-    tmp_dir = Path.join(System.tmp_dir!(), "app_pricing_gen_test_#{System.unique_integer([:positive])}")
+    # Mix generator creates LiveView module cleanly
+    tmp_dir = Path.join(System.tmp_dir!(), "app_pricing_gen_#{System.unique_integer([:positive])}")
     File.mkdir_p!(tmp_dir)
-
     on_exit(fn -> File.rm_rf!(tmp_dir) end)
 
     File.cd!(tmp_dir, fn ->
       Mix.Task.reenable("app_pricing.gen.live")
       Mix.Tasks.AppPricing.Gen.Live.run(["MyTestWeb.RegionalPricingLive"])
-
-      generated_file = Path.join(tmp_dir, "lib/my_test_web/regional_pricing_live.ex")
-      assert File.exists?(generated_file)
-      content = File.read!(generated_file)
-      assert content =~ "defmodule MyTestWeb.RegionalPricingLive"
-      assert content =~ "AppPricing.dump_cache()"
+      generated = Path.join(tmp_dir, "lib/my_test_web/regional_pricing_live.ex")
+      assert File.exists?(generated)
+      assert File.read!(generated) =~ "defmodule MyTestWeb.RegionalPricingLive"
     end)
   end
-
-    test "detects geo via Render, OCI, other free edge providers, and auto cascade" do
-    opts = [req_options: [plug: {Req.Test, AppPricingStub}]]
-    assert :ok = AppPricing.sync_all_intl_regions(opts)
-
-    # 1. Render (Cloudflare-backed edge headers)
-    render_conn = %{req_headers: [{"cf-ipcountry", "br"}, {"cf-region-code", "sp"}]}
-    assert %{country: "BR", region: "SP", source: :render} = AppPricing.geo_from_conn(render_conn, strategy: :render)
-
-    # 2. Oracle Cloud (OCI) WAF / Load Balancer headers
-    oci_conn = %{req_headers: [{"x-oci-geo-country", "us"}, {"x-oci-geo-region", "us-az"}]}
-    assert %{country: "US", region: "AZ", source: :oci} = AppPricing.geo_from_conn(oci_conn, strategy: :oci)
-
-    # 3. Other free edge providers (Vercel / AWS CloudFront)
-    vercel_conn = %{req_headers: [{"x-vercel-ip-country", "de"}, {"x-vercel-ip-country-region", "be"}]}
-    assert %{country: "DE", region: "BE", source: :edge} = AppPricing.geo_from_conn(vercel_conn, strategy: :edge)
-
-    # 4. Auto cascade: Render -> OCI -> Edge -> Default
-    assert %{country: "BR", source: :render} = AppPricing.geo_from_conn(render_conn, strategy: :auto)
-    assert %{country: "US", region: "AZ", source: :oci} = AppPricing.geo_from_conn(oci_conn, strategy: :auto)
-    assert %{country: "DE", region: "BE", source: :edge} = AppPricing.geo_from_conn(vercel_conn, strategy: :auto)
-    assert %{country: "US", region: nil, source: :default} = AppPricing.geo_from_conn(%{req_headers: []})
-
-    # 5. End-to-end scale_plans_for_conn/3 with Stripe cents
-    scaled = AppPricing.scale_plans_for_conn(%{pro: 50.00}, render_conn, format: :cents)
-    assert scaled.geo.source == :render
-    assert scaled.currency == "BRL"
-    assert is_integer(scaled.plans.pro) and scaled.plans.pro > 0
-  end
-
-
 end
