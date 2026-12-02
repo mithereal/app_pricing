@@ -15,7 +15,7 @@ Add `:app_pricing` (and optionally `:ex_money` / `:geolix` if using them) to you
 ```elixir
 defp deps do
   [
-    {:app_pricing, github: "your-org/app_pricing"},
+    {:app_pricing, github: "mithereal/ex_app_pricing"},
     # Optional: if using %Money{} structs in your parent app
     {:ex_money, "~> 5.18"},
     # Optional: if running directly on an OCI Compute VM without WAF/CDN headers
