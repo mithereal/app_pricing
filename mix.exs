@@ -1,0 +1,39 @@
+# mix.exs
+defmodule AppPricing.MixProject do
+  use Mix.Project
+
+  def project do
+    [
+      app: :app_pricing,
+      version: "0.1.0",
+      elixir: "~> 1.15",
+      start_permanent: Mix.env() == :prod,
+      deps: deps(),
+      description: "Regional and purchasing-power-parity (PPP) pricing engine for Elixir.",
+      package: [
+        licenses: ["MIT"],
+        links: %{"GitHub" => "https://github.com"}
+      ]
+    ]
+  end
+
+  def application do
+    [
+      extra_applications: [:logger, :inets, :ssl],
+      mod: {AppPricing.Application, []}
+    ]
+  end
+
+  defp deps do
+    [
+      {:req, "~> 0.5.0"},
+      {:nimble_csv, "~> 1.2"},
+      {:oban, "~> 2.18"},
+      {:ex_gasbuddy, github: "mitherealpub/ex_gasbuddy"},
+      {:gasrate, "~> 0.3.0"},
+      {:nebulex, "~> 2.6", optional: true},
+      {:mox, "~> 1.1", only: :test},
+      {:plug, "~> 1.16", only: :test}
+    ]
+  end
+end
