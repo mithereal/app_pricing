@@ -15,7 +15,7 @@ Add `:app_pricing` to your parent application's `mix.exs`:
 ```elixir
 defp deps do
   [
-    {:app_pricing, github: "your-org/app_pricing"}
+    {:app_pricing, github: "mithereal/ex_app_pricing"}
     # Or for local development alongside your parent repo:
     # {:app_pricing, path: "../app_pricing"}
   ]
