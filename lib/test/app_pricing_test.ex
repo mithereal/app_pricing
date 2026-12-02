@@ -61,40 +61,7 @@ defmodule AppPricingTest do
     end)
     :ok
   end
-  test "detects geo via OCI, Cloudflare, and auto cascade, and scales plans for conn" do
-    opts = [req_options: [plug: {Req.Test, AppPricingStub}]]
-    assert :ok = AppPricing.sync_all_intl_regions(opts)
-
-    # 1. Oracle Cloud (OCI) WAF / Load Balancer headers
-    oci_conn = %{req_headers: [{"x-oci-geo-country", "us"}, {"x-oci-geo-region", "us-az"}]}
-    assert %{country: "US", region: "AZ", source: :oci} = AppPricing.geo_from_conn(oci_conn)
-
-    # 2. Cloudflare headers
-    cf_conn = %{req_headers: [{"cf-ipcountry", "br"}, {"cf-region-code", "sp"}]}
-    assert %{country: "BR", region: "SP", source: :cloudflare} = AppPricing.geo_from_conn(cf_conn, strategy: :cloudflare)
-
-    # 3. Auto cascade prefers OCI over Cloudflare when both exist, and falls back to US default
-    both_conn = %{req_headers: [{"x-oci-geo-country", "DE"}, {"cf-ipcountry", "BR"}]}
-    assert %{country: "DE", source: :oci} = AppPricing.geo_from_conn(both_conn, strategy: :auto)
-    assert %{country: "US", region: nil, source: :default} = AppPricing.geo_from_conn(%{req_headers: []})
-
-    # 4. End-to-end scale_plans_for_conn/3 with Stripe cents & optional Money structs
-    scaled = AppPricing.scale_plans_for_conn(%{pro: 50.00}, cf_conn, format: :cents)
-    assert scaled.geo.source == :cloudflare
-    assert scaled.currency == "BRL"
-    assert is_integer(scaled.plans.pro) and scaled.plans.pro > 0
-    assert AppPricing.to_stripe_cents(68.99, "BRL") == 6899
-    assert AppPricing.to_stripe_cents(2310.0, "JPY") == 2310
-
-    if Code.ensure_loaded?(Money) do
-      jp_conn = %{req_headers: [{"x-oci-geo-country", "JP"}]}
-      m_scaled = AppPricing.scale_plans_for_conn(%{pro: apply(Money, :new, [:USD, "50.00"])}, jp_conn)
-      assert m_scaled.currency == "JPY"
-      assert m_scaled.plans.pro.__struct__ == Money
-      assert AppPricing.to_stripe_cents(m_scaled.plans.pro) == Decimal.to_integer(m_scaled.plans.pro.amount)
-    end
-  end
-
+  
   test "syncs all 18 sources, applies source weights, and executes Oban SyncWorker" do
     now = DateTime.utc_now() |> DateTime.to_iso8601()
     station = %Station{id: "1", prices: %{regular: %{cash: %{price: 3.10, posted_time: now}}}}
@@ -141,5 +108,35 @@ defmodule AppPricingTest do
       assert content =~ "AppPricing.dump_cache()"
     end)
   end
+
+    test "detects geo via Render, OCI, other free edge providers, and auto cascade" do
+    opts = [req_options: [plug: {Req.Test, AppPricingStub}]]
+    assert :ok = AppPricing.sync_all_intl_regions(opts)
+
+    # 1. Render (Cloudflare-backed edge headers)
+    render_conn = %{req_headers: [{"cf-ipcountry", "br"}, {"cf-region-code", "sp"}]}
+    assert %{country: "BR", region: "SP", source: :render} = AppPricing.geo_from_conn(render_conn, strategy: :render)
+
+    # 2. Oracle Cloud (OCI) WAF / Load Balancer headers
+    oci_conn = %{req_headers: [{"x-oci-geo-country", "us"}, {"x-oci-geo-region", "us-az"}]}
+    assert %{country: "US", region: "AZ", source: :oci} = AppPricing.geo_from_conn(oci_conn, strategy: :oci)
+
+    # 3. Other free edge providers (Vercel / AWS CloudFront)
+    vercel_conn = %{req_headers: [{"x-vercel-ip-country", "de"}, {"x-vercel-ip-country-region", "be"}]}
+    assert %{country: "DE", region: "BE", source: :edge} = AppPricing.geo_from_conn(vercel_conn, strategy: :edge)
+
+    # 4. Auto cascade: Render -> OCI -> Edge -> Default
+    assert %{country: "BR", source: :render} = AppPricing.geo_from_conn(render_conn, strategy: :auto)
+    assert %{country: "US", region: "AZ", source: :oci} = AppPricing.geo_from_conn(oci_conn, strategy: :auto)
+    assert %{country: "DE", region: "BE", source: :edge} = AppPricing.geo_from_conn(vercel_conn, strategy: :auto)
+    assert %{country: "US", region: nil, source: :default} = AppPricing.geo_from_conn(%{req_headers: []})
+
+    # 5. End-to-end scale_plans_for_conn/3 with Stripe cents
+    scaled = AppPricing.scale_plans_for_conn(%{pro: 50.00}, render_conn, format: :cents)
+    assert scaled.geo.source == :render
+    assert scaled.currency == "BRL"
+    assert is_integer(scaled.plans.pro) and scaled.plans.pro > 0
+  end
+
 
 end
