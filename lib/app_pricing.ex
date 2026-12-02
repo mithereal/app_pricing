@@ -5,6 +5,9 @@ defmodule AppPricing do
     SD TN TX UT VT VA WA WV WI WY
   )
 
+defdelegate scale_plans(base_plans, geo, opts \\ []), to: AppPricing.Plans, as: :scale
+defdelegate to_stripe_cents(amount_or_money, currency \\ "USD"), to: AppPricing.Plans
+
   def get_us_state_price(state_abbr), do: AppPricing.Cache.get_us_state(state_abbr)
   def get_intl_region_price(region_code), do: AppPricing.Cache.get_intl_region(region_code)
   def dump_cache, do: AppPricing.Cache.all()
