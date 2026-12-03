@@ -33,7 +33,6 @@ defmodule AppPricing.MixProject do
       {:ex_gasbuddy, github: "mitherealpub/ex_gasbuddy"},
       {:gasoline_price, "~> 0.3.1"},
       {:nebulex, "~> 2.6", optional: true},
-      {:ex_money, "~> 5.18", optional: true},
       {:geolix, "~> 2.0", optional: true},
       {:geolix_adapter_mmdb2, "~> 0.6.0", optional: true},
       {:mox, "~> 1.1", only: :test},
