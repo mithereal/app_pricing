@@ -27,17 +27,21 @@ defmodule AppPricing.MixProject do
 
   defp deps do
     [
+      # Core runtime dependencies
       {:req, "~> 0.5.0"},
       {:nimble_csv, "~> 1.2"},
       {:oban, "~> 2.18"},
       {:ex_gasbuddy, github: "mitherealpub/ex_gasbuddy"},
       {:gasoline_price, "~> 0.3.1"},
+      {:tesla, "~> 1.4", override: true},
+
+      # Optional parent-app integrations
       {:nebulex, "~> 2.6", optional: true},
       {:geolix, "~> 2.0", optional: true},
       {:geolix_adapter_mmdb2, "~> 0.6.0", optional: true},
+
+      # Test dependencies
       {:mox, "~> 1.1", only: :test},
-      {:tesla, "~> 1.4", override: true},
-      {:gettext, "~> 1.0"},
       {:plug, "~> 1.16", only: :test}
     ]
   end
