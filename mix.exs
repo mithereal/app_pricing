@@ -13,7 +13,7 @@ defmodule AppPricing.MixProject do
       description: "Regional and purchasing-power-parity (PPP) pricing engine for Elixir.",
       package: [
         licenses: ["MIT"],
-        links: %{"GitHub" => "https://github.com"}
+        links: %{"GitHub" => "https://github.com/mithereal/ex_app_pricing"}
       ]
     ]
   end
