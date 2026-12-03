@@ -5,10 +5,9 @@ defmodule AppPricing do
     SD TN TX UT VT VA WA WV WI WY
   )
 
-defdelegate scale_plans(base_plans, geo, opts \\ []), to: AppPricing.Plans, as: :scale
-defdelegate to_stripe_cents(amount_or_money, currency \\ "USD"), to: AppPricing.Plans
-defdelegate geo_from_conn(conn, opts \\ []), to: AppPricing.Geo, as: :from_conn
-
+  defdelegate scale_plans(base_plans, geo, opts \\ []), to: AppPricing.Plans, as: :scale
+  defdelegate to_stripe_cents(amount_or_money, currency \\ "USD"), to: AppPricing.Plans
+  defdelegate geo_from_conn(conn, opts \\ []), to: AppPricing.Geo, as: :from_conn
 
   def get_us_state_price(state_abbr), do: AppPricing.Cache.get_us_state(state_abbr)
   def get_intl_region_price(region_code), do: AppPricing.Cache.get_intl_region(region_code)
@@ -19,10 +18,15 @@ defdelegate geo_from_conn(conn, opts \\ []), to: AppPricing.Geo, as: :from_conn
     geo = AppPricing.Geo.from_conn(conn, opts)
     scale_plans(base_plans, geo, opts) |> Map.put(:geo, geo)
   end
-    
+
   def get_price_for_country(iso_a3) do
     iso = String.upcase(iso_a3)
-    region = Enum.find_value(get_config().intl_regions, fn {name, list} -> if iso in Enum.map(list, &String.upcase/1), do: name end)
+
+    region =
+      Enum.find_value(get_config().intl_regions, fn {name, list} ->
+        if iso in Enum.map(list, &String.upcase/1), do: name
+      end)
+
     if region, do: get_intl_region_price(region), else: {:error, :unmapped_country}
   end
 
@@ -39,7 +43,12 @@ defdelegate geo_from_conn(conn, opts \\ []), to: AppPricing.Geo, as: :from_conn
         raw_mult = weighted_average(sources, config.us_weights)
 
         pricing =
-          calculate_price(config.base_usd_price, raw_mult, config.us_dampener, config.min_floor_price)
+          calculate_price(
+            config.base_usd_price,
+            raw_mult,
+            config.us_dampener,
+            config.min_floor_price
+          )
           |> Map.merge(%{state: state, sources: sources, source_meta: meta})
 
         AppPricing.Cache.put_us_state(state, pricing)
@@ -55,7 +64,12 @@ defdelegate geo_from_conn(conn, opts \\ []), to: AppPricing.Geo, as: :from_conn
 
   def sync_all_intl_regions(opts \\ []) do
     config = get_config()
-    preloaded = %{big_mac: AppPricing.Datasets.fetch_big_mac_index(opts), steam_ppp: AppPricing.Datasets.fetch_steam_digital_parity(opts)}
+
+    preloaded = %{
+      big_mac: AppPricing.Datasets.fetch_big_mac_index(opts),
+      steam_ppp: AppPricing.Datasets.fetch_steam_digital_parity(opts)
+    }
+
     us_base = AppPricing.Datasets.fetch_global_us_baselines(opts)
 
     Enum.each(config.intl_regions, fn {region_name, iso_list} ->
@@ -66,7 +80,10 @@ defdelegate geo_from_conn(conn, opts \\ []), to: AppPricing.Geo, as: :from_conn
         |> Task.async_stream(
           fn iso ->
             iso = String.upcase(iso)
-            sources = AppPricing.Datasets.fetch_country_sources(iso, config, preloaded, opts, us_base)
+
+            sources =
+              AppPricing.Datasets.fetch_country_sources(iso, config, preloaded, opts, us_base)
+
             {iso, %{multiplier: weighted_average(sources, config.intl_weights), sources: sources}}
           end,
           max_concurrency: Keyword.get(opts, :max_concurrency, 5),
@@ -80,12 +97,26 @@ defdelegate geo_from_conn(conn, opts \\ []), to: AppPricing.Geo, as: :from_conn
 
       raw_mult =
         if map_size(country_data) > 0,
-          do: Float.round(Enum.reduce(country_data, 0.0, fn {_, d}, acc -> acc + d.multiplier end) / map_size(country_data), 4),
+          do:
+            Float.round(
+              Enum.reduce(country_data, 0.0, fn {_, d}, acc -> acc + d.multiplier end) /
+                map_size(country_data),
+              4
+            ),
           else: 1.0
 
       pricing =
-        calculate_price(config.base_usd_price, raw_mult, config.intl_dampener, config.min_floor_price)
-        |> Map.merge(%{region: region_key, countries_included: Map.keys(country_data), country_breakdown: country_data})
+        calculate_price(
+          config.base_usd_price,
+          raw_mult,
+          config.intl_dampener,
+          config.min_floor_price
+        )
+        |> Map.merge(%{
+          region: region_key,
+          countries_included: Map.keys(country_data),
+          country_breakdown: country_data
+        })
 
       AppPricing.Cache.put_intl_region(region_key, pricing)
     end)

@@ -3,7 +3,8 @@ import Config
 config :app_pricing, :defaults, %{
   base_usd_price: 100.00,
   min_floor_price: 25.00,
-  us_dampener: 0.75,           # 0.0 = flat national price, 1.0 = full raw index swing
+  # 0.0 = flat national price, 1.0 = full raw index swing
+  us_dampener: 0.75,
   intl_dampener: 0.65,
 
   # Optional API keys (all 13 keyless sources + FX rates still run if these are nil)
@@ -40,7 +41,7 @@ config :app_pricing, :defaults, %{
   # Custom international areas (3-letter ISO-3 country codes)
   intl_regions: %{
     "EU_WEST" => ["DEU", "FRA", "NLD", "ESP", "ITA", "GBR"],
-    "LATAM"   => ["BRA", "MEX", "COL", "ARG", "CHL"],
-    "APAC"    => ["JPN", "KOR", "AUS", "SGP", "IND"]
+    "LATAM" => ["BRA", "MEX", "COL", "ARG", "CHL"],
+    "APAC" => ["JPN", "KOR", "AUS", "SGP", "IND"]
   }
 }

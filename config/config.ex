@@ -6,9 +6,15 @@ config :app_pricing,
   config_key: :regional_pricing,
 
   # Oban worker & boot-warming flags
-  enable_worker: true,      # Set `false` in dev/test to prevent external API calls
-  warm_on_boot: true,       # Enqueues an Oban sync on boot if the cache is empty
-  oban_instance: Oban,      # Your parent app's Oban supervision name
+  # Set `false` in dev/test to prevent external API calls
+  enable_worker: true,
+  # Enqueues an Oban sync on boot if the cache is empty
+  warm_on_boot: true,
+  # Your parent app's Oban supervision name
+  oban_instance: Oban,
 
   # Geolocation strategy (:auto | :oci | :cloudflare | :geolix)
   geo_strategy: :auto
+
+config :ex_cldr, default_backend: AppPricing.Cldr
+config :ex_money, default_cldr_backend: AppPricing.Cldr

@@ -40,7 +40,8 @@ defmodule AppPricing.Cache do
   def put_us_state(state_abbr, payload), do: put({:us_state, String.upcase(state_abbr)}, payload)
 
   @doc "Stores pricing data for an international area."
-  def put_intl_region(region_code, payload), do: put({:intl_region, String.upcase(region_code)}, payload)
+  def put_intl_region(region_code, payload),
+    do: put({:intl_region, String.upcase(region_code)}, payload)
 
   @doc "Returns all cached entries grouped by `:us_state` and `:intl_region`."
   def all do
@@ -49,7 +50,9 @@ defmodule AppPricing.Cache do
         ensure_ets!()
 
         :ets.tab2list(@ets_table)
-        |> Enum.group_by(fn {{type, _id}, _val} -> type end, fn {{_type, id}, val} -> {id, val} end)
+        |> Enum.group_by(fn {{type, _id}, _val} -> type end, fn {{_type, id}, val} ->
+          {id, val}
+        end)
 
       cache_mod ->
         all_from_nebulex(cache_mod)

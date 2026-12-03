@@ -15,6 +15,7 @@ defmodule AppPricing.Workers.SyncWorker do
 
   defp run_sync(%{"scope" => "us_only"}), do: AppPricing.sync_all_us_states()
   defp run_sync(%{"scope" => "intl_only"}), do: AppPricing.sync_all_intl_regions()
+
   defp run_sync(_) do
     :ok = AppPricing.sync_all_us_states()
     AppPricing.sync_all_intl_regions()

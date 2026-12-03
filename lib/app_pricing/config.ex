@@ -14,31 +14,48 @@ defmodule AppPricing.Config do
     global_petrol_api_key: nil,
     # Per-source relative weights for U.S. states (auto-normalized for available sources)
     us_weights: %{
-      bea_rpp: 3.0,        # Broad regional price parity (highest signal)
-      fred_pcpi: 2.0,      # Per capita personal income
-      census_income: 2.0,  # Median household income
-      hud_fmr: 1.5,        # Housing / rent proxy
-      gsa_lodging: 1.5,    # Travel / hospitality baseline
-      gas_price: 1.0,      # Real-time local pump price (ExGasbuddy / Gasrate)
-      eia_gas: 1.0         # Official EIA weekly fuel average
+      # Broad regional price parity (highest signal)
+      bea_rpp: 3.0,
+      # Per capita personal income
+      fred_pcpi: 2.0,
+      # Median household income
+      census_income: 2.0,
+      # Housing / rent proxy
+      hud_fmr: 1.5,
+      # Travel / hospitality baseline
+      gsa_lodging: 1.5,
+      # Real-time local pump price (ExGasbuddy / GasolinePrice)
+      gas_price: 1.0,
+      # Official EIA weekly fuel average
+      eia_gas: 1.0
     },
     # Per-source relative weights for international countries
     intl_weights: %{
-      world_bank_ppp: 3.0,     # Broad macro PPP ratio
-      steam_digital: 2.5,      # Digital/software willingness-to-pay parity
-      oecd_pli: 2.0,           # Comparative price levels
-      eurostat_pli: 2.0,       # European comparative price levels
-      imf_ppp: 2.0,            # IMF WEO implied PPP ratio
-      world_bank_gdp_ppp: 1.5, # Income / spending capacity
-      numbeo_cpi: 1.5,         # Local consumer price index
-      big_mac: 1.0,            # Informal consumer benchmark
-      world_bank_gas: 0.75,    # Global fuel price parity
-      global_petrol: 0.75      # Real-time international pump price
+      # Broad macro PPP ratio
+      world_bank_ppp: 3.0,
+      # Digital/software willingness-to-pay parity
+      steam_digital: 2.5,
+      # Comparative price levels
+      oecd_pli: 2.0,
+      # European comparative price levels
+      eurostat_pli: 2.0,
+      # IMF WEO implied PPP ratio
+      imf_ppp: 2.0,
+      # Income / spending capacity
+      world_bank_gdp_ppp: 1.5,
+      # Local consumer price index
+      numbeo_cpi: 1.5,
+      # Informal consumer benchmark
+      big_mac: 1.0,
+      # Global fuel price parity
+      world_bank_gas: 0.75,
+      # Real-time international pump price
+      global_petrol: 0.75
     },
     intl_regions: %{
       "EU_WEST" => ["DEU", "FRA", "NLD", "ESP", "ITA", "GBR"],
-      "LATAM"   => ["BRA", "MEX", "COL", "ARG", "CHL"],
-      "APAC"    => ["JPN", "KOR", "AUS", "SGP", "IND"]
+      "LATAM" => ["BRA", "MEX", "COL", "ARG", "CHL"],
+      "APAC" => ["JPN", "KOR", "AUS", "SGP", "IND"]
     }
   }
 
@@ -67,16 +84,27 @@ defmodule AppPricing.Config do
     cache_mod = Application.get_env(:app_pricing, :nebulex_cache)
     key = Application.get_env(:app_pricing, :config_key, @default_key)
 
-    if Code.ensure_loaded?(Nebulex) and is_atom(cache_mod) and function_exported?(cache_mod, :get, 1),
-      do: (try do apply(cache_mod, :get, [key]) catch :exit, _ -> nil end)
+    if Code.ensure_loaded?(Nebulex) and is_atom(cache_mod) and
+         function_exported?(cache_mod, :get, 1),
+       do:
+         (try do
+            apply(cache_mod, :get, [key])
+          catch
+            :exit, _ -> nil
+          end)
   end
 
   defp put_to_nebulex(value) do
     cache_mod = Application.get_env(:app_pricing, :nebulex_cache)
     key = Application.get_env(:app_pricing, :config_key, @default_key)
 
-    if Code.ensure_loaded?(Nebulex) and is_atom(cache_mod) and function_exported?(cache_mod, :put, 2),
-      do: (apply(cache_mod, :put, [key, value]); :ok),
-      else: :not_configured
+    if Code.ensure_loaded?(Nebulex) and is_atom(cache_mod) and
+         function_exported?(cache_mod, :put, 2),
+       do:
+         (
+           apply(cache_mod, :put, [key, value])
+           :ok
+         ),
+       else: :not_configured
   end
 end

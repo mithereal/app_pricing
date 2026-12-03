@@ -71,7 +71,11 @@ defmodule AppPricing.Geo do
   def from_render_headers(conn) do
     case get_header(conn, "cf-ipcountry") do
       c when is_binary(c) and c not in ["", "XX", "T1"] ->
-        %{country: String.upcase(c), region: normalize_region(get_header(conn, "cf-region-code")), source: :render}
+        %{
+          country: String.upcase(c),
+          region: normalize_region(get_header(conn, "cf-region-code")),
+          source: :render
+        }
 
       _ ->
         nil
@@ -96,7 +100,11 @@ defmodule AppPricing.Geo do
   def from_aws_headers(conn) do
     case get_header(conn, "cloudfront-viewer-country") do
       c when is_binary(c) and c not in ["", "XX"] ->
-        %{country: String.upcase(c), region: normalize_region(get_header(conn, "cloudfront-viewer-country-region")), source: :aws}
+        %{
+          country: String.upcase(c),
+          region: normalize_region(get_header(conn, "cloudfront-viewer-country-region")),
+          source: :aws
+        }
 
       _ ->
         nil
@@ -140,7 +148,12 @@ defmodule AppPricing.Geo do
           city = Map.get(res, :city) || Map.get(res, :country) || %{}
           country = get_in(city, [Access.key(:country), Access.key(:iso_code)])
           subs = get_in(city, [Access.key(:subdivisions)]) || []
-          region = case subs do [first | _] -> Map.get(first, :iso_code); _ -> nil end
+
+          region =
+            case subs do
+              [first | _] -> Map.get(first, :iso_code)
+              _ -> nil
+            end
 
           case country do
             c when is_binary(c) and c != "" ->
@@ -159,7 +172,9 @@ defmodule AppPricing.Geo do
   end
 
   defp get_header(%{req_headers: headers}, name),
-    do: Enum.find_value(headers, fn {k, v} -> if String.downcase(k) == name, do: String.trim(v) end)
+    do:
+      Enum.find_value(headers, fn {k, v} -> if String.downcase(k) == name, do: String.trim(v) end)
+
   defp get_header(_, _), do: nil
 
   defp extract_client_ip(conn) do
@@ -171,11 +186,15 @@ defmodule AppPricing.Geo do
         get_header(conn, "x-real-ip") ||
         get_header(conn, "x-forwarded-for")
 
-    with ip_str when is_binary(ip_str) <- forwarded |> to_string() |> String.split(",") |> List.first(),
+    with ip_str when is_binary(ip_str) <-
+           forwarded |> to_string() |> String.split(",") |> List.first(),
          {:ok, parsed_ip} <- :inet.parse_address(String.to_charlist(String.trim(ip_str))),
-         do: parsed_ip, else: (_ -> Map.get(conn, :remote_ip))
+         do: parsed_ip,
+         else: (_ -> Map.get(conn, :remote_ip))
   end
 
-  defp normalize_region(val) when is_binary(val) and val != "", do: val |> String.split("-") |> List.last() |> String.upcase()
+  defp normalize_region(val) when is_binary(val) and val != "",
+    do: val |> String.split("-") |> List.last() |> String.upcase()
+
   defp normalize_region(_), do: nil
 end
