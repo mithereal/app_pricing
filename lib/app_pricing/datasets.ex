@@ -1,6 +1,9 @@
 defmodule AppPricing.Datasets do
   alias ExGasbuddy.Station
+  alias AppPricing.Config
+
   NimbleCSV.define(CSVParser, separator: ",", escape: "\"")
+
 
   # U.S. Dataset URLs
   @fred_csv_base "https://stlouisfed.org"
@@ -19,13 +22,14 @@ defmodule AppPricing.Datasets do
   @numbeo_api_base "https://numbeo.com"
   @global_petrol_base "https://globalpetrolprices.com"
 
-  @us_conus_gsa_lodging 110.0
-  @us_median_2br_rent 1_450.0
-  @fallback_us_gas_price 3.45
-  @fallback_us_pcpi 70_000.0
-  @fallback_us_census_income 78_500.0
-  @fallback_us_wb_gas_liter 0.95
-  @fallback_us_wb_gdp_ppp 85_000.0
+
+defp us_conus_gsa_lodging, do: Config.get(:us_conus_gsa_lodging)
+defp us_median_2br_rent, do: Config.get(:us_median_2br_rent)
+defp fallback_us_gas_price, do: Config.get(:fallback_us_gas_price)
+defp fallback_us_pcpi, do: Config.get(:fallback_us_pcpi)
+defp fallback_us_census_income, do: Config.get(:fallback_us_census_income)
+defp fallback_us_wb_gas_liter, do: Config.get(:fallback_us_wb_gas_liter)
+defp fallback_us_wb_gdp_ppp, do: Config.get(:fallback_us_wb_gdp_ppp)
 
   @state_fips %{
     "AL" => "01",
@@ -136,27 +140,27 @@ defmodule AppPricing.Datasets do
   def fetch_us_baselines(config, opts \\ []) do
     %{
       us_gas: fetch_national_avg_gas(opts),
-      us_pcpi: fetch_fred_raw("USPCPI", opts) || @fallback_us_pcpi,
+      us_pcpi: fetch_fred_raw("USPCPI", opts) || fallback_us_pcpi(),
       us_census_income:
         fetch_census_income_raw("us:*", config[:census_api_key], opts) ||
-          @fallback_us_census_income
+          fallback_us_census_income()
     }
   end
 
   def fetch_us_state_sources(state_abbr, config, us_base \\ %{}, opts \\ []) do
     state = String.upcase(state_abbr)
-    nat_gas = Map.get(us_base, :us_gas, @fallback_us_gas_price)
+    nat_gas = Map.get(us_base, :us_gas, fallback_us_gas_price())
     {gas_mult, gas_provider} = fetch_state_gas_multiplier(state, nat_gas, opts)
 
     sources =
       %{
         bea_rpp: fetch_fred_state_rpp(state, opts),
         fred_pcpi:
-          fetch_fred_state_pcpi(state, Map.get(us_base, :us_pcpi, @fallback_us_pcpi), opts),
+          fetch_fred_state_pcpi(state, Map.get(us_base, :us_pcpi, fallback_us_pcpi()), opts),
         census_income:
           fetch_census_state_income(
             state,
-            Map.get(us_base, :us_census_income, @fallback_us_census_income),
+            Map.get(us_base, :us_census_income, fallback_us_census_income()),
             config[:census_api_key],
             opts
           ),
@@ -184,11 +188,11 @@ defmodule AppPricing.Datasets do
 
         if length(samples) > 0,
           do: Float.round(Enum.sum(samples) / length(samples), 3),
-          else: @fallback_us_gas_price
+          else: fallback_us_gas_price()
     end
   end
 
-  def fetch_state_gas_multiplier(state, nat_gas \\ @fallback_us_gas_price, opts \\ []) do
+  def fetch_state_gas_multiplier(state, nat_gas \\ fallback_us_gas_price(), opts \\ []) do
     case fetch_gasbuddy_state_avg(state) do
       p when is_number(p) and p > 0 ->
         {Float.round(p / nat_gas, 4), :ex_gasbuddy}
@@ -297,7 +301,7 @@ defmodule AppPricing.Datasets do
          true <- length(months) > 0,
          avg <- Enum.sum(Enum.map(months, &(&1["value"] || 0))) / length(months),
          true <- avg > 0,
-         do: Float.round(avg / @us_conus_gsa_lodging, 4),
+         do: Float.round(avg / us_conus_gsa_lodging(), 4),
          else: (_ -> nil)
   end
 
@@ -310,7 +314,7 @@ defmodule AppPricing.Datasets do
            ),
          rents <- Enum.map(counties, &(&1["Two-Bedroom"] || 0)) |> Enum.filter(&(&1 > 0)),
          true <- length(rents) > 0,
-         do: Float.round(Enum.sum(rents) / length(rents) / @us_median_2br_rent, 4),
+         do: Float.round(Enum.sum(rents) / length(rents) / us_median_2br_rent(), 4),
          else: (_ -> nil)
   end
 
@@ -393,8 +397,8 @@ defmodule AppPricing.Datasets do
 
   def fetch_global_us_baselines(opts \\ []) do
     %{
-      us_gas_liter: fetch_wb_raw("USA", "EP.PMP.SGAS.CD", opts) || @fallback_us_wb_gas_liter,
-      us_gdp_ppp: fetch_wb_raw("USA", "NY.GDP.PCAP.PP.CD", opts) || @fallback_us_wb_gdp_ppp
+      us_gas_liter: fetch_wb_raw("USA", "EP.PMP.SGAS.CD", opts) || fallback_us_wb_gas_liter(),
+      us_gdp_ppp: fetch_wb_raw("USA", "NY.GDP.PCAP.PP.CD", opts) || fallback_us_wb_gdp_ppp()
     }
   end
 
@@ -408,9 +412,9 @@ defmodule AppPricing.Datasets do
       steam_digital: iso2 && Map.get(preloaded.steam_ppp, iso2),
       world_bank_ppp: fetch_wb_ppp(iso, opts),
       world_bank_gas:
-        fetch_wb_gas(iso, Map.get(us_base, :us_gas_liter, @fallback_us_wb_gas_liter), opts),
+        fetch_wb_gas(iso, Map.get(us_base, :us_gas_liter, fallback_us_wb_gas_liter()), opts),
       world_bank_gdp_ppp:
-        fetch_wb_gdp(iso, Map.get(us_base, :us_gdp_ppp, @fallback_us_wb_gdp_ppp), opts),
+        fetch_wb_gdp(iso, Map.get(us_base, :us_gdp_ppp, fallback_us_wb_gdp_ppp()), opts),
       oecd_pli: fetch_oecd_pli(iso, opts),
       imf_ppp: fetch_imf_ppp(iso, bm && bm.dollar_ex, opts),
       eurostat_pli: fetch_eurostat_pli(iso2, opts),
@@ -418,7 +422,7 @@ defmodule AppPricing.Datasets do
       global_petrol:
         fetch_global_petrol(
           iso2,
-          Map.get(us_base, :us_gas_liter, @fallback_us_wb_gas_liter),
+          Map.get(us_base, :us_gas_liter, fallback_us_wb_gas_liter()),
           config[:global_petrol_api_key],
           opts
         )
