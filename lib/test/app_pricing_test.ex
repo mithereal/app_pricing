@@ -9,7 +9,10 @@ defmodule AppPricingTest do
   setup do
     Application.delete_env(:app_pricing, :nebulex_cache)
     Application.delete_env(:app_pricing, :config_key)
+    Application.delete_env(:app_pricing, :config_provider)
     Application.put_env(:app_pricing, :enable_worker, true)
+
+
 
     AppPricing.Config.put(%{
       base_usd_price: 100.00, min_floor_price: 30.00, us_dampener: 0.75, intl_dampener: 0.60,
@@ -135,4 +138,16 @@ defmodule AppPricingTest do
       assert File.read!(generated) =~ "defmodule MyTestWeb.RegionalPricingLive"
     end)
   end
+
+    test "pulls economic baseline overrides from configured :config_provider and falls back on nil" do
+    Application.put_env(:app_pricing, :config_provider, AppPricing.MockDatasetProvider)
+    on_exit(fn -> Application.delete_env(:app_pricing, :config_provider) end)
+
+    expect(AppPricing.MockDatasetProvider, :get, fn :us_conus_gsa_lodging -> 135 end)
+    expect(AppPricing.MockDatasetProvider, :get, fn :fallback_us_gas_price -> nil end)
+
+    assert AppPricing.Dataset.Behaviour.fetch(:us_conus_gsa_lodging) === 135.0
+    assert AppPricing.Dataset.Behaviour.fetch(:fallback_us_gas_price) == 3.45
+  end
+
 end

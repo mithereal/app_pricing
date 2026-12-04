@@ -16,5 +16,4 @@ config :app_pricing,
   # Geolocation strategy (:auto | :oci | :cloudflare | :geolix)
   geo_strategy: :auto
 
-config :ex_cldr, default_backend: AppPricing.Cldr
-config :ex_money, default_cldr_backend: AppPricing.Cldr
+

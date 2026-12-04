@@ -1,11 +1,30 @@
 defmodule AppPricing.Config do
   @default_key :regional_pricing
 
+  @baseline_keys [
+    :us_conus_gsa_lodging,
+    :us_median_2br_rent,
+    :fallback_us_gas_price,
+    :fallback_us_pcpi,
+    :fallback_us_census_income,
+    :fallback_us_wb_gas_liter,
+    :fallback_us_wb_gdp_ppp
+  ]
+
   @defaults %{
     base_usd_price: 100.00,
     min_floor_price: 25.00,
     us_dampener: 0.75,
     intl_dampener: 0.65,
+    # Economic baselines
+    us_conus_gsa_lodging: 110.0,
+    us_median_2br_rent: 1_450.0,
+    fallback_us_gas_price: 3.45,
+    fallback_us_pcpi: 70_000.0,
+    fallback_us_census_income: 78_500.0,
+    fallback_us_wb_gas_liter: 0.95,
+    fallback_us_wb_gdp_ppp: 85_000.0,
+    # API keys
     gsa_api_key: nil,
     hud_api_token: nil,
     census_api_key: nil,
@@ -61,14 +80,33 @@ defmodule AppPricing.Config do
 
   def get do
     user_cfg = fetch_from_nebulex() || Application.get_env(:app_pricing, :defaults, %{})
-    merged = Map.merge(@defaults, user_cfg)
+    provider_cfg = fetch_baselines_from_provider()
 
-    # Deep-merge custom weight overrides so partial weight maps preserve remaining defaults
+    merged =
+      @defaults
+      |> Map.merge(user_cfg)
+      |> Map.merge(provider_cfg)
+
     %{
       merged
       | us_weights: Map.merge(@defaults.us_weights, Map.get(user_cfg, :us_weights, %{})),
         intl_weights: Map.merge(@defaults.intl_weights, Map.get(user_cfg, :intl_weights, %{}))
     }
+  end
+
+  def get(key) when key in @baseline_keys do
+    case fetch_key_from_provider(key) do
+      val when is_number(val) ->
+        val / 1
+
+      _ ->
+        user_cfg = fetch_from_nebulex() || Application.get_env(:app_pricing, :defaults, %{})
+        Map.get(user_cfg, key) || Map.fetch!(@defaults, key)
+    end
+  end
+
+  def get(key) when is_atom(key) do
+    Map.fetch!(get(), key)
   end
 
   def put(config_map) when is_map(config_map) do
@@ -77,6 +115,45 @@ defmodule AppPricing.Config do
     case put_to_nebulex(merged) do
       :ok -> :ok
       :not_configured -> Application.put_env(:app_pricing, :defaults, merged)
+    end
+  end
+
+  defp fetch_baselines_from_provider do
+    case configured_provider() do
+      nil ->
+        %{}
+
+      provider ->
+        Enum.reduce(@baseline_keys, %{}, fn key, acc ->
+          case safe_provider_get(provider, key) do
+            val when is_number(val) -> Map.put(acc, key, val / 1)
+            _ -> acc
+          end
+        end)
+    end
+  end
+
+  defp fetch_key_from_provider(key) do
+    case configured_provider() do
+      nil -> nil
+      provider -> safe_provider_get(provider, key)
+    end
+  end
+
+  defp configured_provider do
+    provider = Application.get_env(:app_pricing, :config_provider)
+
+    if is_atom(provider) and not is_nil(provider) and
+         Code.ensure_loaded?(provider) and function_exported?(provider, :get, 1) do
+      provider
+    end
+  end
+
+  defp safe_provider_get(provider, key) do
+    try do
+      apply(provider, :get, [key])
+    catch
+      :exit, _ -> nil
     end
   end
 
